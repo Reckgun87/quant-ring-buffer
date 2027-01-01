@@ -1,0 +1,36 @@
+# Build
+build/
+*.o
+*.obj
+*.lib
+*.dll
+*.so
+*.dylib
+*.a
+*.exe
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.cmake
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Benchmarks
+*.json
+benchmark_results/
+
+# Shared memory (cleanup)
+/dev/shm/test_*
+/tmp/test_*
+
+# OS
+.DS_Store
+Thumbs.db
