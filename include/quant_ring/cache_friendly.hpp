@@ -85,9 +85,23 @@ struct alignas(CACHE_LINE_SIZE) AtomicPadded {
 };
 
 // Prefetch hints (compilers without __builtin_prefetch become no-ops).
+// __builtin_prefetch requires a compile-time constant locality, so the
+// runtime argument is dispatched over the four valid locality levels.
+#if defined(__GNUC__) || defined(__clang__)
+#define QUANT_PREFETCH_DISPATCH(ptr, rw, locality, fn)        \
+    do {                                                      \
+        switch (locality) {                                   \
+            case 0: fn(ptr, rw, 0); break;                    \
+            case 1: fn(ptr, rw, 1); break;                    \
+            case 2: fn(ptr, rw, 2); break;                    \
+            default: fn(ptr, rw, 3); break;                   \
+        }                                                     \
+    } while (0)
+#endif
+
 inline void prefetch_read(const void* ptr, int locality = 3) noexcept {
 #if defined(__GNUC__) || defined(__clang__)
-    __builtin_prefetch(ptr, 0, locality);
+    QUANT_PREFETCH_DISPATCH(ptr, 0, locality, __builtin_prefetch);
 #else
     (void)ptr;
     (void)locality;
@@ -96,12 +110,16 @@ inline void prefetch_read(const void* ptr, int locality = 3) noexcept {
 
 inline void prefetch_write(const void* ptr, int locality = 3) noexcept {
 #if defined(__GNUC__) || defined(__clang__)
-    __builtin_prefetch(ptr, 1, locality);
+    QUANT_PREFETCH_DISPATCH(ptr, 1, locality, __builtin_prefetch);
 #else
     (void)ptr;
     (void)locality;
 #endif
 }
+
+#if defined(__GNUC__) || defined(__clang__)
+#undef QUANT_PREFETCH_DISPATCH
+#endif
 
 #if defined(__GNUC__) || defined(__clang__)
 #define LIKELY(x) (__builtin_expect(!!(x), 1))
