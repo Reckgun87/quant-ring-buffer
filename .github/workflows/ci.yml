@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+env:
+  BUILD_TYPE: Release
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y cmake libbenchmark-dev
+    
+    - name: Configure CMake
+      run: cmake -B build -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
+    
+    - name: Build
+      run: cmake --build build --config ${{ env.BUILD_TYPE }} -- -j$(nproc)
+    
+    - name: Run unit tests
+      run: ./build/ring_tests
+    
+    - name: Run benchmarks
+      run: ./build/ring_benchmark --benchmark_out=benchmark.json --benchmark_out_format=json
+    
+    - name: Upload benchmark results
+      uses: actions/upload-artifact@v4
+      with:
+        name: benchmark-results
+        path: benchmark.json
+        retention-days: 30
+
+  clang-tidy:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install clang-tidy
+      run: sudo apt-get update && sudo apt-get install -y clang-tidy
+    - name: Run clang-tidy
+      run: |
+        cmake -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_CLANG_TIDY=clang-tidy
+        cmake --build build --config Debug 2>&1 | tee clang-tidy.log || true
+    - name: Upload clang-tidy results
+      uses: actions/upload-artifact@v4
+      with:
+        name: clang-tidy-log
+        path: clang-tidy.log
+
+  format-check:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install clang-format
+      run: sudo apt-get update && sudo apt-get install -y clang-format
+    - name: Check formatting
+      run: |
+        find . -name "*.hpp" -o -name "*.cpp" | xargs clang-format --dry-run --Werror
