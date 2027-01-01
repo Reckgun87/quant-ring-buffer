@@ -130,8 +130,8 @@ public:
 
     MappedFile(const MappedFile&) = delete;
     MappedFile& operator=(const MappedFile&) = delete;
-    MappedFile(MappedFile&&) = default;
-    MappedFile& operator=(MappedFile&&) = default;
+    MappedFile(MappedFile&& other) noexcept;
+    MappedFile& operator=(MappedFile&& other) noexcept;
 
     void* data() noexcept { return ptr_; }
     const void* data() const noexcept { return ptr_; }

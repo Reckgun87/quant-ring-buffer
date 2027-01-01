@@ -6,66 +6,74 @@ on:
   pull_request:
     branches: [main, master]
 
-env:
-  BUILD_TYPE: Release
-
 jobs:
-  build-and-test:
+  build-test:
     runs-on: ubuntu-latest
-    
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Install dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y cmake libbenchmark-dev
-    
-    - name: Configure CMake
-      run: cmake -B build -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
-    
-    - name: Build
-      run: cmake --build build --config ${{ env.BUILD_TYPE }} -- -j$(nproc)
-    
-    - name: Run unit tests
-      run: |
-        ./build/lob_order_book_tests
-        ./build/lob_matching_engine_tests
-    
-    - name: Run benchmarks
-      run: ./build/lob_benchmark --benchmark_out=benchmark.json --benchmark_out_format=json
-    
-    - name: Upload benchmark results
-      uses: actions/upload-artifact@v4
-      with:
-        name: benchmark-results
-        path: benchmark.json
-        retention-days: 30
+      - uses: actions/checkout@v4
 
-  clang-tidy:
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-    - uses: actions/checkout@v4
-    - name: Install clang-tidy
-      run: sudo apt-get update && sudo apt-get install -y clang-tidy libbenchmark-dev
-    - name: Run clang-tidy
-      run: |
-        cmake -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_CLANG_TIDY=clang-tidy
-        cmake --build build --config Debug 2>&1 | tee clang-tidy.log || true
-    - name: Upload clang-tidy results
-      uses: actions/upload-artifact@v4
-      with:
-        name: clang-tidy-log
-        path: clang-tidy.log
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
-  format-check:
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Run tests
+        run: |
+          ./build/ring_buffer_tests
+          ./build/cache_friendly_tests
+          ./build/shm_manager_tests
+
+      - name: Run benchmark
+        run: ./build/ring_bench | tee bench.txt
+
+      - name: Upload benchmark output
+        uses: actions/upload-artifact@v4
+        with:
+          name: ring-bench-output
+          path: bench.txt
+          retention-days: 14
+
+  asan-ubsan:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
-    - uses: actions/checkout@v4
-    - name: Install clang-format
-      run: sudo apt-get update && sudo apt-get install -y clang-format
-    - name: Check formatting
-      run: |
-        find . -name "*.hpp" -o -name "*.cpp" | xargs clang-format --dry-run --Werror
+      - uses: actions/checkout@v4
+
+      - name: Configure with ASan + UBSan
+        run: |
+          cmake -B build-san -DCMAKE_BUILD_TYPE=Debug \
+            -DQUANT_RING_BUILD_BENCH=OFF \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build
+        run: cmake --build build-san -j"$(nproc)"
+
+      - name: Run tests
+        run: |
+          ./build-san/ring_buffer_tests
+          ./build-san/cache_friendly_tests
+          ./build-san/shm_manager_tests
+
+  tsan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure with TSan
+        run: |
+          cmake -B build-tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DQUANT_RING_BUILD_BENCH=OFF \
+            -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
+
+      - name: Build
+        run: cmake --build build-tsan -j"$(nproc)"
+
+      - name: Run tests
+        run: |
+          # Disable ASLR: TSan can fail to start on newer kernels otherwise.
+          export TSAN_OPTIONS="halt_on_error=1"
+          setarch "$(uname -m)" -R ./build-tsan/ring_buffer_tests
+          setarch "$(uname -m)" -R ./build-tsan/cache_friendly_tests
+          setarch "$(uname -m)" -R ./build-tsan/shm_manager_tests

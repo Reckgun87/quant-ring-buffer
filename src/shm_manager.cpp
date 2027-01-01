@@ -149,8 +149,37 @@ MappedFile::~MappedFile() {
     }
 }
 
+MappedFile::MappedFile(MappedFile&& other) noexcept
+    : fd_(other.fd_), ptr_(other.ptr_), size_(other.size_), read_only_(other.read_only_) {
+    // Transfer ownership: the moved-from object must not unmap or close on destruction.
+    other.fd_ = -1;
+    other.ptr_ = nullptr;
+    other.size_ = 0;
+    other.read_only_ = false;
+}
+
+MappedFile& MappedFile::operator=(MappedFile&& other) noexcept {
+    if (this != &other) {
+        if (ptr_ && ptr_ != MAP_FAILED) {
+            munmap(ptr_, size_);
+        }
+        if (fd_ >= 0) {
+            close(fd_);
+        }
+        fd_ = other.fd_;
+        ptr_ = other.ptr_;
+        size_ = other.size_;
+        read_only_ = other.read_only_;
+        other.fd_ = -1;
+        other.ptr_ = nullptr;
+        other.size_ = 0;
+        other.read_only_ = false;
+    }
+    return *this;
+}
+
 std::optional<MappedFile> MappedFile::create(const std::string& path, size_t size) {
-    int fd = open(path.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0600);
+    int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0600);
     if (fd < 0) return std::nullopt;
     
     if (ftruncate(fd, static_cast<off_t>(size)) < 0) {
@@ -175,7 +204,7 @@ std::optional<MappedFile> MappedFile::create(const std::string& path, size_t siz
 }
 
 std::optional<MappedFile> MappedFile::open(const std::string& path, size_t size, bool read_only) {
-    int fd = open(path.c_str(), read_only ? O_RDONLY : O_RDWR, 0600);
+    int fd = ::open(path.c_str(), read_only ? O_RDONLY : O_RDWR, 0600);
     if (fd < 0) return std::nullopt;
     
     struct stat st;
