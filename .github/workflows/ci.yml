@@ -28,7 +28,9 @@ jobs:
       run: cmake --build build --config ${{ env.BUILD_TYPE }} -- -j$(nproc)
     
     - name: Run unit tests
-      run: ./build/lob_tests
+      run: |
+        ./build/lob_order_book_tests
+        ./build/lob_matching_engine_tests
     
     - name: Run benchmarks
       run: ./build/lob_benchmark --benchmark_out=benchmark.json --benchmark_out_format=json
